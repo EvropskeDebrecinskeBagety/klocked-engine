@@ -18,4 +18,4 @@ mkdir -p build
 gcc -O2 -Wall -Wextra -Iinclude -c src/glad.c -o build/glad.o
 g++ -std=c++20 -O2 -Wall -Wextra -Iinclude src/main.cpp build/glad.o -o build/klocked -lglfw -ldl -pthread
 
-and copy folder resources from project into folder build which also contains the build you just compiled
+and copy folder "resources" from project into folder "build" which also contains the build of the game you just compiled
