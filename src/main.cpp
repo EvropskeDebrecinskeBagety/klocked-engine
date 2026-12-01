@@ -334,7 +334,8 @@ int main() {
     const GLint loc_tex_scale = glGetUniformLocation(program, "uTexScale");
     const GLint loc_tex = glGetUniformLocation(program, "uTexture");
 
-    const GLuint test_tex = load_texture_2d("resources/textures/test.png");
+    // replace with your own texture paths
+    const GLuint test_tex = load_texture_2d("resources/textures/missing.png");
     if (test_tex == 0) {
         glDeleteVertexArrays(1, &vao);
         glDeleteBuffers(1, &vbo);
@@ -344,6 +345,7 @@ int main() {
         return -1;
     }
 
+    // random texture for the second block
     const GLuint concrete_wall_tex = load_texture_2d("resources/textures/wall_c.jpg");
     if (concrete_wall_tex == 0) {
         glDeleteVertexArrays(1, &vao);
@@ -354,6 +356,7 @@ int main() {
         return -1;
     }
 
+    // missing texture for fallback (not implemented yet)
     const GLuint MISSINGTEXTURE = load_texture_2d("src/missing.png");
     if (MISSINGTEXTURE == 0) {
         glDeleteVertexArrays(1, &vao);
