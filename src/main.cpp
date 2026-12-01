@@ -220,8 +220,9 @@ static void reset_player(CameraState& cam, const glm::vec3& spawn_pos) {
 }
 
 int main() {
+    int build_date[3] = {01, 12, 2026}; // Day, Month, Year : Pls change this to your build date
     std::cout << "Powered by Klocked Engine 1.0\n";
-    std::cout << system("date") << "\n";
+    std::cout << "BUILD_DATE-" << build_date[0] << "" << build_date[1] << "" << build_date[2] << "\n";
     if (!glfwInit()) {
         std::cerr << "Failed to initialize GLFW\n";
         return -1;
