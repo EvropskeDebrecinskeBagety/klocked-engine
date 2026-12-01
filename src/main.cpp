@@ -1,0 +1,509 @@
+#include <algorithm>
+#include <chrono>
+#include <cmath>
+#include <iostream>
+
+#include <glad/glad.h>
+#include <GLFW/glfw3.h>
+
+#include <glm/glm.hpp>
+#include <glm/gtc/matrix_transform.hpp>
+#include <glm/gtc/type_ptr.hpp>
+
+#define STB_IMAGE_IMPLEMENTATION
+#include <stb_image.h>
+
+static const char* kVertexShaderSrc = R"(
+#version 330 core
+layout (location = 0) in vec3 aPos;
+layout (location = 1) in vec2 aTexCoord;
+
+out vec2 vTexCoord;
+
+uniform mat4 uModel;
+uniform mat4 uView;
+uniform mat4 uProjection;
+uniform vec2 uTexScale;
+
+void main() {
+    vTexCoord = aTexCoord * uTexScale;
+    gl_Position = uProjection * uView * uModel * vec4(aPos, 1.0);
+}
+)";
+
+static const char* kFragmentShaderSrc = R"(
+#version 330 core
+in vec2 vTexCoord;
+out vec4 FragColor;
+
+uniform sampler2D uTexture;
+
+void main() {
+    FragColor = texture(uTexture, vTexCoord);
+}
+)";
+
+struct CameraState {
+    glm::vec3 pos{0.0f, 1.5f, 0.0f};
+    glm::vec3 vel{0.0f, 0.0f, 0.0f};
+    float yaw = -90.0f;
+    float pitch = 0.0f;
+    bool grounded = false;
+
+    double last_mouse_x = 0.0;
+    double last_mouse_y = 0.0;
+    bool first_mouse = true;
+
+    glm::vec3 front() const {
+        const float r_yaw = glm::radians(yaw);
+        const float r_pitch = glm::radians(pitch);
+        glm::vec3 dir;
+        dir.x = std::cos(r_yaw) * std::cos(r_pitch);
+        dir.y = std::sin(r_pitch);
+        dir.z = std::sin(r_yaw) * std::cos(r_pitch);
+        return glm::normalize(dir);
+    }
+
+    glm::vec3 flat_front() const {
+        const float r_yaw = glm::radians(yaw);
+        return glm::normalize(glm::vec3(std::cos(r_yaw), 0.0f, std::sin(r_yaw)));
+    }
+};
+
+static void framebuffer_size_callback(GLFWwindow* /*window*/, int width, int height) {
+    if (width <= 0 || height <= 0) {
+        return;
+    }
+    glViewport(0, 0, width, height);
+}
+
+static void mouse_callback(GLFWwindow* window, double xpos, double ypos) {
+    if (glfwGetInputMode(window, GLFW_CURSOR) != GLFW_CURSOR_DISABLED) {
+        return;
+    }
+
+    auto* cam = static_cast<CameraState*>(glfwGetWindowUserPointer(window));
+    if (!cam) {
+        return;
+    }
+
+    if (cam->first_mouse) {
+        cam->last_mouse_x = xpos;
+        cam->last_mouse_y = ypos;
+        cam->first_mouse = false;
+        return;
+    }
+
+    const float sensitivity = 0.12f;
+    const float dx = static_cast<float>(xpos - cam->last_mouse_x) * sensitivity;
+    const float dy = static_cast<float>(cam->last_mouse_y - ypos) * sensitivity;
+    cam->last_mouse_x = xpos;
+    cam->last_mouse_y = ypos;
+
+    cam->yaw += dx;
+    cam->pitch = std::clamp(cam->pitch + dy, -89.0f, 89.0f);
+}
+
+static void key_callback(GLFWwindow* window, int key, int /*scancode*/, int action, int /*mods*/) {
+    if (key == GLFW_KEY_ESCAPE && action == GLFW_PRESS) {
+        glfwSetInputMode(window, GLFW_CURSOR, GLFW_CURSOR_NORMAL);
+    }
+}
+
+static void mouse_button_callback(GLFWwindow* window, int button, int action, int /*mods*/) {
+    if (button == GLFW_MOUSE_BUTTON_LEFT && action == GLFW_PRESS) {
+        if (glfwGetInputMode(window, GLFW_CURSOR) != GLFW_CURSOR_DISABLED) {
+            auto* cam = static_cast<CameraState*>(glfwGetWindowUserPointer(window));
+            if (cam) {
+                cam->first_mouse = true;
+            }
+            glfwSetInputMode(window, GLFW_CURSOR, GLFW_CURSOR_DISABLED);
+        }
+    }
+}
+
+static GLuint compile_shader(GLenum type, const char* src) {
+    GLuint shader = glCreateShader(type);
+    glShaderSource(shader, 1, &src, nullptr);
+    glCompileShader(shader);
+
+    int success = 0;
+    glGetShaderiv(shader, GL_COMPILE_STATUS, &success);
+    if (!success) {
+        char info_log[512];
+        glGetShaderInfoLog(shader, sizeof(info_log), nullptr, info_log);
+        std::cerr << "Shader compilation error:\n" << info_log << "\n";
+    }
+    return shader;
+}
+
+static GLuint create_shader_program(const char* vs_src, const char* fs_src) {
+    GLuint vs = compile_shader(GL_VERTEX_SHADER, vs_src);
+    GLuint fs = compile_shader(GL_FRAGMENT_SHADER, fs_src);
+
+    GLuint program = glCreateProgram();
+    glAttachShader(program, vs);
+    glAttachShader(program, fs);
+    glLinkProgram(program);
+
+    int success = 0;
+    glGetProgramiv(program, GL_LINK_STATUS, &success);
+    if (!success) {
+        char info_log[512];
+        glGetProgramInfoLog(program, sizeof(info_log), nullptr, info_log);
+        std::cerr << "Shader program link error:\n" << info_log << "\n";
+    }
+
+    glDeleteShader(vs);
+    glDeleteShader(fs);
+    return program;
+}
+
+
+
+static GLuint load_texture_2d(const char* path) {
+    stbi_set_flip_vertically_on_load(true);
+
+    int width = 0;
+    int height = 0;
+    int channels = 0;
+    unsigned char* data = stbi_load(path, &width, &height, &channels, 0);
+    if (!data) {
+        std::cerr << "Failed to load texture: " << path << "\n";
+        return 0;
+    }
+
+    GLenum format = GL_RGB;
+    if (channels == 1) {
+        format = GL_RED;
+    } else if (channels == 3) {
+        format = GL_RGB;
+    } else if (channels == 4) {
+        format = GL_RGBA;
+    }
+
+    GLuint texture = 0;
+    glGenTextures(1, &texture);
+    glBindTexture(GL_TEXTURE_2D, texture);
+
+    glPixelStorei(GL_UNPACK_ALIGNMENT, 1);
+    glTexImage2D(
+        GL_TEXTURE_2D,
+        0,
+        static_cast<GLint>(format),
+        width,
+        height,
+        0,
+        format,
+        GL_UNSIGNED_BYTE,
+        data
+    );
+    glGenerateMipmap(GL_TEXTURE_2D);
+
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_REPEAT);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_REPEAT);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR_MIPMAP_LINEAR);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+
+    stbi_image_free(data);
+    glBindTexture(GL_TEXTURE_2D, 0);
+    return texture;
+}
+
+static void reset_player(CameraState& cam, const glm::vec3& spawn_pos) {
+    cam.pos = spawn_pos;
+    cam.vel = glm::vec3(0.0f);
+    cam.yaw = -90.0f;
+    cam.pitch = 0.0f;
+    cam.grounded = false;
+    cam.first_mouse = true;
+}
+
+int main() {
+    if (!glfwInit()) {
+        std::cerr << "Failed to initialize GLFW\n";
+        return -1;
+    }
+
+    glfwWindowHint(GLFW_CONTEXT_VERSION_MAJOR, 3);
+    glfwWindowHint(GLFW_CONTEXT_VERSION_MINOR, 3);
+    glfwWindowHint(GLFW_OPENGL_PROFILE, GLFW_OPENGL_CORE_PROFILE);
+
+    GLFWwindow* window = glfwCreateWindow(1280, 768, "Klocked", nullptr, nullptr);
+    if (!window) {
+        std::cerr << "Failed to create GLFW window\n";
+        glfwTerminate();
+        return -1;
+    }
+
+    CameraState cam;
+    const glm::vec3 spawn_pos(0.0f, 1.5f, 0.0f);
+    reset_player(cam, spawn_pos);
+
+    glfwMakeContextCurrent(window);
+    glfwSetWindowUserPointer(window, &cam);
+    glfwSetFramebufferSizeCallback(window, framebuffer_size_callback);
+    glfwSetCursorPosCallback(window, mouse_callback);
+    glfwSetKeyCallback(window, key_callback);
+    glfwSetMouseButtonCallback(window, mouse_button_callback);
+    glfwSetInputMode(window, GLFW_CURSOR, GLFW_CURSOR_DISABLED);
+
+    if (!gladLoadGLLoader((GLADloadproc)glfwGetProcAddress)) {
+        std::cerr << "Failed to initialize GLAD\n";
+        glfwDestroyWindow(window);
+        glfwTerminate();
+        return -1;
+    }
+
+    glEnable(GL_DEPTH_TEST);
+
+    // x, y, z, u, v
+    const float vertices[] = {
+        // Zadní (-Z)
+        -0.5f, -0.5f, -0.5f,  0.0f, 0.0f,
+         0.5f, -0.5f, -0.5f,  1.0f, 0.0f,
+         0.5f,  0.5f, -0.5f,  1.0f, 1.0f,
+         0.5f,  0.5f, -0.5f,  1.0f, 1.0f,
+        -0.5f,  0.5f, -0.5f,  0.0f, 1.0f,
+        -0.5f, -0.5f, -0.5f,  0.0f, 0.0f,
+
+        // Přední (+Z)
+        -0.5f, -0.5f,  0.5f,  0.0f, 0.0f,
+         0.5f, -0.5f,  0.5f,  1.0f, 0.0f,
+         0.5f,  0.5f,  0.5f,  1.0f, 1.0f,
+         0.5f,  0.5f,  0.5f,  1.0f, 1.0f,
+        -0.5f,  0.5f,  0.5f,  0.0f, 1.0f,
+        -0.5f, -0.5f,  0.5f,  0.0f, 0.0f,
+
+        // Levá (-X)
+        -0.5f,  0.5f,  0.5f,  1.0f, 1.0f,
+        -0.5f,  0.5f, -0.5f,  0.0f, 1.0f,
+        -0.5f, -0.5f, -0.5f,  0.0f, 0.0f,
+        -0.5f, -0.5f, -0.5f,  0.0f, 0.0f,
+        -0.5f, -0.5f,  0.5f,  1.0f, 0.0f,
+        -0.5f,  0.5f,  0.5f,  1.0f, 1.0f,
+
+        // Pravá (+X)
+         0.5f,  0.5f,  0.5f,  0.0f, 1.0f,
+         0.5f,  0.5f, -0.5f,  1.0f, 1.0f,
+         0.5f, -0.5f, -0.5f,  1.0f, 0.0f,
+         0.5f, -0.5f, -0.5f,  1.0f, 0.0f,
+         0.5f, -0.5f,  0.5f,  0.0f, 0.0f,
+         0.5f,  0.5f,  0.5f,  0.0f, 1.0f,
+
+        // Dolní (-Y)
+        -0.5f, -0.5f, -0.5f,  0.0f, 1.0f,
+         0.5f, -0.5f, -0.5f,  1.0f, 1.0f,
+         0.5f, -0.5f,  0.5f,  1.0f, 0.0f,
+         0.5f, -0.5f,  0.5f,  1.0f, 0.0f,
+        -0.5f, -0.5f,  0.5f,  0.0f, 0.0f,
+        -0.5f, -0.5f, -0.5f,  0.0f, 1.0f,
+
+        // Horní (+Y)
+        -0.5f,  0.5f, -0.5f,  0.0f, 1.0f,
+         0.5f,  0.5f, -0.5f,  1.0f, 1.0f,
+         0.5f,  0.5f,  0.5f,  1.0f, 0.0f,
+         0.5f,  0.5f,  0.5f,  1.0f, 0.0f,
+        -0.5f,  0.5f,  0.5f,  0.0f, 0.0f,
+        -0.5f,  0.5f, -0.5f,  0.0f, 1.0f,
+    };
+
+    GLuint vao = 0, vbo = 0;
+    glGenVertexArrays(1, &vao);
+    glGenBuffers(1, &vbo);
+
+    glBindVertexArray(vao);
+    glBindBuffer(GL_ARRAY_BUFFER, vbo);
+    glBufferData(GL_ARRAY_BUFFER, sizeof(vertices), vertices, GL_STATIC_DRAW);
+
+    glVertexAttribPointer(0, 3, GL_FLOAT, GL_FALSE, 5 * sizeof(float), nullptr);
+    glEnableVertexAttribArray(0);
+    glVertexAttribPointer(
+        1, 2, GL_FLOAT, GL_FALSE, 5 * sizeof(float),
+        reinterpret_cast<const void*>(3 * sizeof(float))
+    );
+    glEnableVertexAttribArray(1);
+
+    glBindBuffer(GL_ARRAY_BUFFER, 0);
+    glBindVertexArray(0);
+
+    const GLuint program = create_shader_program(kVertexShaderSrc, kFragmentShaderSrc);
+    const GLint loc_model = glGetUniformLocation(program, "uModel");
+    const GLint loc_view = glGetUniformLocation(program, "uView");
+    const GLint loc_proj = glGetUniformLocation(program, "uProjection");
+    const GLint loc_tex_scale = glGetUniformLocation(program, "uTexScale");
+    const GLint loc_tex = glGetUniformLocation(program, "uTexture");
+
+    const GLuint test_tex = load_texture_2d("resources/textures/test.png");
+    if (test_tex == 0) {
+        glDeleteVertexArrays(1, &vao);
+        glDeleteBuffers(1, &vbo);
+        glDeleteProgram(program);
+        glfwDestroyWindow(window);
+        glfwTerminate();
+        return -1;
+    }
+
+    const GLuint concrete_wall_tex = load_texture_2d("resources/textures/wall_c.jpg");
+    if (concrete_wall_tex == 0) {
+        glDeleteVertexArrays(1, &vao);
+        glDeleteBuffers(1, &vbo);
+        glDeleteProgram(program);
+        glfwDestroyWindow(window);
+        glfwTerminate();
+        return -1;
+    }
+
+    const GLuint MISSINGTEXTURE = load_texture_2d("src/missing.png");
+    if (MISSINGTEXTURE == 0) {
+        glDeleteVertexArrays(1, &vao);
+        glDeleteBuffers(1, &vbo);
+        glDeleteProgram(program);
+        glfwDestroyWindow(window);
+        glfwTerminate();
+        return -1;
+    }
+
+    const glm::vec3 platform_pos(0.0f, -0.5f, -3.0f);
+    const glm::vec3 platform_scale(4.0f, 1.0f, 10.0f);
+    const float platform_top_y = platform_pos.y + platform_scale.y * 0.5f;
+
+    const glm::vec3 goal_pos(0.0f, 1.0f, -10.0f);
+    const glm::vec3 goal_scale(1.2f, 1.2f, 1.2f);
+    const glm::vec3 goal2_pos(0.0f, 1.0f, 3.0f);
+
+    const float eye_height = 1.5f;
+    const float move_speed = 5.0f;
+    const float gravity = 18.0f;
+    const float jump_speed = 6.5f;
+
+    float goal_spin = 0.0f;
+    int runs = 0;
+
+    using clock = std::chrono::steady_clock;
+    auto last_time = clock::now();
+
+    while (!glfwWindowShouldClose(window)) {
+        const auto now = clock::now();
+        const float dt = std::min(std::chrono::duration<float>(now - last_time).count(), 0.05f);
+        last_time = now;
+
+        glm::vec3 wish_dir(0.0f);
+        const glm::vec3 forward = cam.flat_front();
+        const glm::vec3 right = glm::normalize(glm::cross(forward, glm::vec3(0.0f, 1.0f, 0.0f)));
+
+        if (glfwGetKey(window, GLFW_KEY_W) == GLFW_PRESS) wish_dir += forward;
+        if (glfwGetKey(window, GLFW_KEY_S) == GLFW_PRESS) wish_dir -= forward;
+        if (glfwGetKey(window, GLFW_KEY_D) == GLFW_PRESS) wish_dir += right;
+        if (glfwGetKey(window, GLFW_KEY_A) == GLFW_PRESS) wish_dir -= right;
+
+        if (glm::length(wish_dir) > 0.0001f) {
+            wish_dir = glm::normalize(wish_dir);
+        }
+
+        cam.pos.x += wish_dir.x * move_speed * dt;
+        cam.pos.z += wish_dir.z * move_speed * dt;
+
+        if (glfwGetKey(window, GLFW_KEY_SPACE) == GLFW_PRESS && cam.grounded) {
+            cam.vel.y = jump_speed;
+            cam.grounded = false;
+        }
+
+        cam.vel.y -= gravity * dt;
+        cam.pos.y += cam.vel.y * dt;
+
+        const float min_x = platform_pos.x - platform_scale.x * 0.5f;
+        const float max_x = platform_pos.x + platform_scale.x * 0.5f;
+        const float min_z = platform_pos.z - platform_scale.z * 0.5f;
+        const float max_z = platform_pos.z + platform_scale.z * 0.5f;
+
+        const bool over_platform =
+            (cam.pos.x >= min_x && cam.pos.x <= max_x) &&
+            (cam.pos.z >= min_z && cam.pos.z <= max_z);
+
+        const float feet_y = cam.pos.y - eye_height;
+        if (over_platform && cam.vel.y <= 0.0f && feet_y <= platform_top_y && feet_y >= platform_top_y - 0.5f) {
+            cam.pos.y = platform_top_y + eye_height;
+            cam.vel.y = 0.0f;
+            cam.grounded = true;
+        } else {
+            cam.grounded = false;
+        }
+
+        if (cam.pos.y < -8.0f) {
+            std::cout << "death: fell of platform\n";
+            reset_player(cam, spawn_pos);
+        }
+
+        if (glm::distance(cam.pos, goal_pos) < 1.35f) {
+            ++runs;
+            std::cout << "run #" << runs << " complete\n";
+            reset_player(cam, spawn_pos);
+        }
+
+        goal_spin += dt * 2.0f;
+
+        int fb_w = 1, fb_h = 1;
+        glfwGetFramebufferSize(window, &fb_w, &fb_h);
+        const float aspect = (fb_h > 0) ? (static_cast<float>(fb_w) / static_cast<float>(fb_h)) : 1.0f;
+
+        glm::mat4 view = glm::lookAt(cam.pos, cam.pos + cam.front(), glm::vec3(0.0f, 1.0f, 0.0f));
+        glm::mat4 projection = glm::perspective(glm::radians(60.0f), aspect, 0.1f, 100.0f);
+
+        glClearColor(0.10f, 0.13f, 0.20f, 1.0f);
+        glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
+
+        glUseProgram(program);
+        glUniformMatrix4fv(loc_view, 1, GL_FALSE, glm::value_ptr(view));
+        glUniformMatrix4fv(loc_proj, 1, GL_FALSE, glm::value_ptr(projection));
+
+        glActiveTexture(GL_TEXTURE0);
+        glBindTexture(GL_TEXTURE_2D, test_tex);
+        glUniform1i(loc_tex, 0);
+
+        glBindVertexArray(vao);
+
+        // platform
+        glBindTexture(GL_TEXTURE_2D, test_tex);
+        glUniform2f(loc_tex_scale, 2.0f, 8.0f);
+        glm::mat4 platform_model = glm::mat4(1.0f);
+        platform_model = glm::translate(platform_model, platform_pos);
+        platform_model = glm::scale(platform_model, platform_scale);
+        glUniformMatrix4fv(loc_model, 1, GL_FALSE, glm::value_ptr(platform_model));
+        glDrawArrays(GL_TRIANGLES, 0, 36);
+
+        // block
+        glBindTexture(GL_TEXTURE_2D, MISSINGTEXTURE);
+        glUniform2f(loc_tex_scale, 1.0f, 1.0f);
+        glm::mat4 goal_model = glm::mat4(1.0f);
+        goal_model = glm::translate(goal_model, goal_pos);
+        goal_model = glm::rotate(goal_model, goal_spin, glm::vec3(0.4f, 1.0f, 0.2f));
+        goal_model = glm::scale(goal_model, goal_scale);
+        glUniformMatrix4fv(loc_model, 1, GL_FALSE, glm::value_ptr(goal_model));
+        glDrawArrays(GL_TRIANGLES, 0, 36);
+
+        // block 2 with concrete texture
+        glActiveTexture(GL_TEXTURE0);
+        glBindTexture(GL_TEXTURE_2D, concrete_wall_tex);
+
+        glUniform2f(loc_tex_scale, 1.0f, 1.0f);
+        glm::mat4 goal_model2 = glm::mat4(1.0f);
+        goal_model2 = glm::translate(goal_model2, goal2_pos);
+        goal_model2 = glm::rotate(goal_model2, goal_spin, glm::vec3(0.4f, 1.0f, 0.2f));
+        goal_model2 = glm::scale(goal_model2, goal_scale);
+        glUniformMatrix4fv(loc_model, 1, GL_FALSE, glm::value_ptr(goal_model2));
+        glDrawArrays(GL_TRIANGLES, 0, 36);
+
+        glfwSwapBuffers(window);
+        glfwPollEvents();
+    }
+
+    glDeleteTextures(1, &test_tex);
+    glDeleteVertexArrays(1, &vao);
+    glDeleteBuffers(1, &vbo);
+    glDeleteProgram(program);
+
+    glfwDestroyWindow(window);
+    glfwTerminate();
+    return 0;
+}

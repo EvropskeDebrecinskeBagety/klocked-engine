@@ -1,0 +1,1 @@
+target_include_directories(klocked-engine PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/include)
