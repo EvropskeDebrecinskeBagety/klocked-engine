@@ -357,7 +357,7 @@ int main() {
     }
 
     // missing texture for fallback (not implemented yet)
-    const GLuint MISSINGTEXTURE = load_texture_2d("src/missing.png");
+    const GLuint MISSINGTEXTURE = load_texture_2d("resources/textures/missing.png");
     if (MISSINGTEXTURE == 0) {
         glDeleteVertexArrays(1, &vao);
         glDeleteBuffers(1, &vbo);
