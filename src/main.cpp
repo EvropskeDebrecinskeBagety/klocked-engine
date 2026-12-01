@@ -220,6 +220,8 @@ static void reset_player(CameraState& cam, const glm::vec3& spawn_pos) {
 }
 
 int main() {
+    std::cout << "Powered by Klocked Engine 1.0\n";
+    std::cout << system("date") << "\n";
     if (!glfwInit()) {
         std::cerr << "Failed to initialize GLFW\n";
         return -1;
@@ -229,7 +231,8 @@ int main() {
     glfwWindowHint(GLFW_CONTEXT_VERSION_MINOR, 3);
     glfwWindowHint(GLFW_OPENGL_PROFILE, GLFW_OPENGL_CORE_PROFILE);
 
-    GLFWwindow* window = glfwCreateWindow(1280, 768, "Klocked", nullptr, nullptr);
+    // Basically summons the window.      RESOLUTION            TITLE
+    GLFWwindow* window = glfwCreateWindow(1280, 768, "Klocked Engine - Platform", nullptr, nullptr);
     if (!window) {
         std::cerr << "Failed to create GLFW window\n";
         glfwTerminate();
