@@ -219,9 +219,78 @@ static void reset_player(CameraState& cam, const glm::vec3& spawn_pos) {
     cam.first_mouse = true;
 }
 
+static GLuint create_fallback_checker_texture() {
+    const unsigned char pixels[] = {
+        255, 0, 255, 255,   0, 0, 0, 255,
+        0, 0, 0, 255,       255, 0, 255, 255,
+    };
+
+    GLuint texture = 0;
+    glGenTextures(1, &texture);
+    glBindTexture(GL_TEXTURE_2D, texture);
+    glPixelStorei(GL_UNPACK_ALIGNMENT, 1);
+    glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA, 2, 2, 0, GL_RGBA, GL_UNSIGNED_BYTE, pixels);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_REPEAT);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_REPEAT);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
+    glBindTexture(GL_TEXTURE_2D, 0);
+    return texture;
+}
+
+static GLuint load_texture_2d(const char* path, GLuint fallback_tex) {
+    stbi_set_flip_vertically_on_load(true);
+
+    int width = 0;
+    int height = 0;
+    int channels = 0;
+    unsigned char* data = stbi_load(path, &width, &height, &channels, 0);
+    if (!data) {
+        std::cerr << "Failed to load texture: " << path << " -> using MISSINGTEXTURE\n";
+        return fallback_tex;
+    }
+
+    GLenum format = GL_RGB;
+    if (channels == 1) {
+        format = GL_RED;
+    } else if (channels == 3) {
+        format = GL_RGB;
+    } else if (channels == 4) {
+        format = GL_RGBA;
+    }
+
+    GLuint texture = 0;
+    glGenTextures(1, &texture);
+    glBindTexture(GL_TEXTURE_2D, texture);
+
+    glPixelStorei(GL_UNPACK_ALIGNMENT, 1);
+    glTexImage2D(
+        GL_TEXTURE_2D,
+        0,
+        static_cast<GLint>(format),
+        width,
+        height,
+        0,
+        format,
+        GL_UNSIGNED_BYTE,
+        data
+    );
+    glGenerateMipmap(GL_TEXTURE_2D);
+
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_REPEAT);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_REPEAT);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR_MIPMAP_LINEAR);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+
+    stbi_image_free(data);
+    glBindTexture(GL_TEXTURE_2D, 0);
+    return texture;
+}
+
 int main() {
-    int build_date[3] = {01, 12, 2026}; // Day, Month, Year : Pls change this to your build date
-    std::cout << "Powered by Klocked Engine 1.0\n";
+    int build[2] = {1, 0}; // Major, Minor
+    int build_date[3] = {01, 12, 2026}; // Day, Month, Year : please change this to your build date
+    std::cout << "Powered by Klocked Engine " << build[0] << "." << build[1] << "\n";
     std::cout << "BUILD_DATE-" << build_date[0] << "" << build_date[1] << "" << build_date[2] << "\n";
     if (!glfwInit()) {
         std::cerr << "Failed to initialize GLFW\n";
@@ -360,15 +429,10 @@ int main() {
         return -1;
     }
 
-    // missing texture for fallback (not implemented yet)
-    const GLuint MISSINGTEXTURE = load_texture_2d("resources/textures/missing.png");
+    // missing texture for fallback
+    GLuint MISSINGTEXTURE = load_texture_2d("resources/textures/missing.png", 0);
     if (MISSINGTEXTURE == 0) {
-        glDeleteVertexArrays(1, &vao);
-        glDeleteBuffers(1, &vbo);
-        glDeleteProgram(program);
-        glfwDestroyWindow(window);
-        glfwTerminate();
-        return -1;
+        MISSINGTEXTURE = create_fallback_checker_texture();
     }
 
     const glm::vec3 platform_pos(0.0f, -0.5f, -3.0f);
@@ -506,6 +570,15 @@ int main() {
     }
 
     glDeleteTextures(1, &test_tex);
+    if (concrete_wall_tex != 0 && concrete_wall_tex != test_tex && concrete_wall_tex != MISSINGTEXTURE) {
+        glDeleteTextures(1, &concrete_wall_tex);
+    }
+    if (test_tex != 0 && test_tex != MISSINGTEXTURE) {
+        glDeleteTextures(1, &test_tex);
+    }
+    if (MISSINGTEXTURE != 0) {
+        glDeleteTextures(1, &MISSINGTEXTURE);
+    }
     glDeleteVertexArrays(1, &vao);
     glDeleteBuffers(1, &vbo);
     glDeleteProgram(program);
