@@ -1,7 +1,8 @@
 v1.2
 
-1.2:
-
+1.2-02122026:
+- Added pause menu 
+- Fixed bugs
 
 1.1-02122026:
 - Added fallback texture for missing textures
