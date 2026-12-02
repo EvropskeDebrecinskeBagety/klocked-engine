@@ -6,6 +6,8 @@
 #include <glad/glad.h>
 #include <GLFW/glfw3.h>
 
+#include "intro.h"
+
 #include <glm/glm.hpp>
 #include <glm/gtc/matrix_transform.hpp>
 #include <glm/gtc/type_ptr.hpp>
@@ -288,9 +290,10 @@ static GLuint load_texture_2d(const char* path, GLuint fallback_tex) {
 }
 
 int main() {
-    int build[2] = {1, 0}; // Major, Minor
-    int build_date[3] = {01, 12, 2026}; // Day, Month, Year : please change this to your build date
-    std::cout << "Powered by Klocked Engine " << build[0] << "." << build[1] << "\n";
+    int build[2] = {1, 1}; // Major, Minor
+    const char* build_type = "release"; // build type (unstable, release, alpha, beta)
+    int build_date[3] = {02, 12, 2026}; // Day, Month, Year : please change this to your build date
+    std::cout << "Powered by Klocked Engine " << build[0] << "." << build[1] << "_" << build_type << "\n";
     std::cout << "BUILD_DATE-" << build_date[0] << "" << build_date[1] << "" << build_date[2] << "\n";
     if (!glfwInit()) {
         std::cerr << "Failed to initialize GLFW\n";
@@ -301,8 +304,8 @@ int main() {
     glfwWindowHint(GLFW_CONTEXT_VERSION_MINOR, 3);
     glfwWindowHint(GLFW_OPENGL_PROFILE, GLFW_OPENGL_CORE_PROFILE);
 
-    // Basically summons the window.      RESOLUTION            TITLE
-    GLFWwindow* window = glfwCreateWindow(1280, 768, "Klocked Engine - Platform", nullptr, nullptr);
+    // Basically summons the window.      RESOLUTION      TITLE
+    GLFWwindow* window = glfwCreateWindow(1280, 768, "Klocked Engine", nullptr, nullptr);
     if (!window) {
         std::cerr << "Failed to create GLFW window\n";
         glfwTerminate();
@@ -434,7 +437,12 @@ int main() {
     if (MISSINGTEXTURE == 0) {
         MISSINGTEXTURE = create_fallback_checker_texture();
     }
-
+    Intro intro;
+    intro.init(
+        "resources/textures/company/company_logo.png",
+        "resources/textures/company/klocked_powered.png",
+        MISSINGTEXTURE
+    );
     const glm::vec3 platform_pos(0.0f, -0.5f, -3.0f);
     const glm::vec3 platform_scale(4.0f, 1.0f, 10.0f);
     const float platform_top_y = platform_pos.y + platform_scale.y * 0.5f;
@@ -453,12 +461,24 @@ int main() {
 
     using clock = std::chrono::steady_clock;
     auto last_time = clock::now();
+    int fb_w = 0;
+    int fb_h = 0;
 
     while (!glfwWindowShouldClose(window)) {
         const auto now = clock::now();
         const float dt = std::min(std::chrono::duration<float>(now - last_time).count(), 0.05f);
         last_time = now;
 
+        glfwGetFramebufferSize(window, &fb_w, &fb_h);
+
+        if (!intro.is_done()) {
+            const float intro_bg[3] = {0.06f, 0.06f, 0.08f};
+            intro.update(window, dt);
+            intro.render(fb_w, fb_h, intro_bg);
+            glfwSwapBuffers(window);
+            glfwPollEvents();
+            continue;
+        }
         glm::vec3 wish_dir(0.0f);
         const glm::vec3 forward = cam.flat_front();
         const glm::vec3 right = glm::normalize(glm::cross(forward, glm::vec3(0.0f, 1.0f, 0.0f)));

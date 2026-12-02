@@ -1,0 +1,10 @@
+v1.1
+
+1.1-02122026:
+- Added fallback texture for missing textures
+- Added cleanup for textures and OpenGL resources on exit
+- Added "Powered by Klocked Engine BUILD" message on startup
+- Added build version and build date variables in main.cpp (major, minor - DDMMYYYY)
+- Changed default window title
+- More notes in src
+- Added intro with company logo and powered by note

@@ -1,17 +1,19 @@
 # Klocked Engine
 A bare bones 3D Game Engine inspired by source engine written in C++ (both were written in)
 
-# How it works
+## How it works
 Klocked is a "bare bones" type of engine. it doesnt have an editor, just code and opengl 4.6 .
+When you want to make a game, you are basically modifying the engine itself.
 
-# Installation
+## Installation
 Install gcc, g++ (or any windows alternative), vscode and C++ debugger extension for vscode.
 
 Clone it using http:
 https://github.com/filik19/klocked-engine.git
 and you have!
 
-# How to compile final project
+## How to compile final project
+### For linux
 run this in the root of your project:
 
 mkdir -p build
