@@ -7,6 +7,7 @@
 #include <GLFW/glfw3.h>
 
 #include "intro.h"
+#include "pause_menu.h"
 
 #include <glm/glm.hpp>
 #include <glm/gtc/matrix_transform.hpp>
@@ -161,8 +162,6 @@ static GLuint create_shader_program(const char* vs_src, const char* fs_src) {
     return program;
 }
 
-
-
 static GLuint load_texture_2d(const char* path) {
     stbi_set_flip_vertically_on_load(true);
 
@@ -290,7 +289,7 @@ static GLuint load_texture_2d(const char* path, GLuint fallback_tex) {
 }
 
 int main() {
-    int build[2] = {1, 1}; // Major, Minor
+    int build[2] = {1, 2}; // Major, Minor
     const char* build_type = "release"; // build type (unstable, release, alpha, beta)
     int build_date[3] = {02, 12, 2026}; // Day, Month, Year : please change this to your build date
     std::cout << "Powered by Klocked Engine " << build[0] << "." << build[1] << "_" << build_type << "\n";
@@ -410,7 +409,6 @@ int main() {
     const GLint loc_tex_scale = glGetUniformLocation(program, "uTexScale");
     const GLint loc_tex = glGetUniformLocation(program, "uTexture");
 
-    // replace with your own texture paths
     const GLuint test_tex = load_texture_2d("resources/textures/missing.png");
     if (test_tex == 0) {
         glDeleteVertexArrays(1, &vao);
@@ -421,7 +419,6 @@ int main() {
         return -1;
     }
 
-    // random texture for the second block
     const GLuint concrete_wall_tex = load_texture_2d("resources/textures/wall_c.jpg");
     if (concrete_wall_tex == 0) {
         glDeleteVertexArrays(1, &vao);
@@ -432,17 +429,31 @@ int main() {
         return -1;
     }
 
-    // missing texture for fallback
     GLuint MISSINGTEXTURE = load_texture_2d("resources/textures/missing.png", 0);
     if (MISSINGTEXTURE == 0) {
         MISSINGTEXTURE = create_fallback_checker_texture();
     }
+
+    int init_w = 0, init_h = 0;
+    glfwGetFramebufferSize(window, &init_w, &init_h);
+
     Intro intro;
     intro.init(
         "resources/textures/company/company_logo.png",
         "resources/textures/company/klocked_powered.png",
         MISSINGTEXTURE
     );
+
+    PauseMenu pause_menu;
+        pause_menu.init(
+        "resources/textures/company/gamelogo.png",
+        "resources/ui/resume.png",
+        "resources/ui/quit.png",
+        MISSINGTEXTURE,
+        init_w,
+        init_h
+    );
+
     const glm::vec3 platform_pos(0.0f, -0.5f, -3.0f);
     const glm::vec3 platform_scale(4.0f, 1.0f, 10.0f);
     const float platform_top_y = platform_pos.y + platform_scale.y * 0.5f;
@@ -479,115 +490,140 @@ int main() {
             glfwPollEvents();
             continue;
         }
-        glm::vec3 wish_dir(0.0f);
-        const glm::vec3 forward = cam.flat_front();
-        const glm::vec3 right = glm::normalize(glm::cross(forward, glm::vec3(0.0f, 1.0f, 0.0f)));
 
-        if (glfwGetKey(window, GLFW_KEY_W) == GLFW_PRESS) wish_dir += forward;
-        if (glfwGetKey(window, GLFW_KEY_S) == GLFW_PRESS) wish_dir -= forward;
-        if (glfwGetKey(window, GLFW_KEY_D) == GLFW_PRESS) wish_dir += right;
-        if (glfwGetKey(window, GLFW_KEY_A) == GLFW_PRESS) wish_dir -= right;
-
-        if (glm::length(wish_dir) > 0.0001f) {
-            wish_dir = glm::normalize(wish_dir);
+        bool quit_requested = false;
+        pause_menu.update(window, fb_w, fb_h, quit_requested);
+        if (quit_requested) {
+            glfwSetWindowShouldClose(window, GLFW_TRUE);
         }
 
-        cam.pos.x += wish_dir.x * move_speed * dt;
-        cam.pos.z += wish_dir.z * move_speed * dt;
-
-        if (glfwGetKey(window, GLFW_KEY_SPACE) == GLFW_PRESS && cam.grounded) {
-            cam.vel.y = jump_speed;
-            cam.grounded = false;
+        if (pause_menu.is_open()) {
+            glfwSetInputMode(window, GLFW_CURSOR, GLFW_CURSOR_NORMAL);
         }
 
-        cam.vel.y -= gravity * dt;
-        cam.pos.y += cam.vel.y * dt;
+        if (!pause_menu.is_open()) {
+            glm::vec3 wish_dir(0.0f);
+            const glm::vec3 forward = cam.flat_front();
+            const glm::vec3 right = glm::normalize(glm::cross(forward, glm::vec3(0.0f, 1.0f, 0.0f)));
 
-        const float min_x = platform_pos.x - platform_scale.x * 0.5f;
-        const float max_x = platform_pos.x + platform_scale.x * 0.5f;
-        const float min_z = platform_pos.z - platform_scale.z * 0.5f;
-        const float max_z = platform_pos.z + platform_scale.z * 0.5f;
+            if (glfwGetKey(window, GLFW_KEY_W) == GLFW_PRESS) wish_dir += forward;
+            if (glfwGetKey(window, GLFW_KEY_S) == GLFW_PRESS) wish_dir -= forward;
+            if (glfwGetKey(window, GLFW_KEY_D) == GLFW_PRESS) wish_dir += right;
+            if (glfwGetKey(window, GLFW_KEY_A) == GLFW_PRESS) wish_dir -= right;
 
-        const bool over_platform =
-            (cam.pos.x >= min_x && cam.pos.x <= max_x) &&
-            (cam.pos.z >= min_z && cam.pos.z <= max_z);
+            if (glm::length(wish_dir) > 0.0001f) {
+                wish_dir = glm::normalize(wish_dir);
+            }
 
-        const float feet_y = cam.pos.y - eye_height;
-        if (over_platform && cam.vel.y <= 0.0f && feet_y <= platform_top_y && feet_y >= platform_top_y - 0.5f) {
-            cam.pos.y = platform_top_y + eye_height;
-            cam.vel.y = 0.0f;
-            cam.grounded = true;
-        } else {
-            cam.grounded = false;
+            cam.pos.x += wish_dir.x * move_speed * dt;
+            cam.pos.z += wish_dir.z * move_speed * dt;
+
+            if (glfwGetKey(window, GLFW_KEY_SPACE) == GLFW_PRESS && cam.grounded) {
+                cam.vel.y = jump_speed;
+                cam.grounded = false;
+            }
+
+            cam.vel.y -= gravity * dt;
+            cam.pos.y += cam.vel.y * dt;
+
+            const float min_x = platform_pos.x - platform_scale.x * 0.5f;
+            const float max_x = platform_pos.x + platform_scale.x * 0.5f;
+            const float min_z = platform_pos.z - platform_scale.z * 0.5f;
+            const float max_z = platform_pos.z + platform_scale.z * 0.5f;
+
+            const bool over_platform =
+                (cam.pos.x >= min_x && cam.pos.x <= max_x) &&
+                (cam.pos.z >= min_z && cam.pos.z <= max_z);
+
+            const float feet_y = cam.pos.y - eye_height;
+            if (over_platform && cam.vel.y <= 0.0f && feet_y <= platform_top_y && feet_y >= platform_top_y - 0.5f) {
+                cam.pos.y = platform_top_y + eye_height;
+                cam.vel.y = 0.0f;
+                cam.grounded = true;
+            } else {
+                cam.grounded = false;
+            }
+
+            if (cam.pos.y < -8.0f) {
+                std::cout << "death: fell of platform\n";
+                reset_player(cam, spawn_pos);
+            }
+
+            if (glm::distance(cam.pos, goal_pos) < 1.35f) {
+                ++runs;
+                std::cout << "run #" << runs << " complete\n";
+                reset_player(cam, spawn_pos);
+            }
+
+            goal_spin += dt * 2.0f;
         }
 
-        if (cam.pos.y < -8.0f) {
-            std::cout << "death: fell of platform\n";
-            reset_player(cam, spawn_pos);
-        }
-
-        if (glm::distance(cam.pos, goal_pos) < 1.35f) {
-            ++runs;
-            std::cout << "run #" << runs << " complete\n";
-            reset_player(cam, spawn_pos);
-        }
-
-        goal_spin += dt * 2.0f;
-
-        int fb_w = 1, fb_h = 1;
-        glfwGetFramebufferSize(window, &fb_w, &fb_h);
         const float aspect = (fb_h > 0) ? (static_cast<float>(fb_w) / static_cast<float>(fb_h)) : 1.0f;
 
         glm::mat4 view = glm::lookAt(cam.pos, cam.pos + cam.front(), glm::vec3(0.0f, 1.0f, 0.0f));
         glm::mat4 projection = glm::perspective(glm::radians(60.0f), aspect, 0.1f, 100.0f);
 
-        glClearColor(0.10f, 0.13f, 0.20f, 1.0f);
-        glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
+        auto render_world = [&]() {
+            glEnable(GL_DEPTH_TEST);
+            glClearColor(0.10f, 0.13f, 0.20f, 1.0f);
+            glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
 
-        glUseProgram(program);
-        glUniformMatrix4fv(loc_view, 1, GL_FALSE, glm::value_ptr(view));
-        glUniformMatrix4fv(loc_proj, 1, GL_FALSE, glm::value_ptr(projection));
+            glUseProgram(program);
+            glUniformMatrix4fv(loc_view, 1, GL_FALSE, glm::value_ptr(view));
+            glUniformMatrix4fv(loc_proj, 1, GL_FALSE, glm::value_ptr(projection));
 
-        glActiveTexture(GL_TEXTURE0);
-        glBindTexture(GL_TEXTURE_2D, test_tex);
-        glUniform1i(loc_tex, 0);
+            glActiveTexture(GL_TEXTURE0);
+            glBindTexture(GL_TEXTURE_2D, test_tex);
+            glUniform1i(loc_tex, 0);
 
-        glBindVertexArray(vao);
+            glBindVertexArray(vao);
 
-        // platform
-        glBindTexture(GL_TEXTURE_2D, test_tex);
-        glUniform2f(loc_tex_scale, 2.0f, 8.0f);
-        glm::mat4 platform_model = glm::mat4(1.0f);
-        platform_model = glm::translate(platform_model, platform_pos);
-        platform_model = glm::scale(platform_model, platform_scale);
-        glUniformMatrix4fv(loc_model, 1, GL_FALSE, glm::value_ptr(platform_model));
-        glDrawArrays(GL_TRIANGLES, 0, 36);
+            // platform
+            glBindTexture(GL_TEXTURE_2D, test_tex);
+            glUniform2f(loc_tex_scale, 2.0f, 8.0f);
+            glm::mat4 platform_model = glm::mat4(1.0f);
+            platform_model = glm::translate(platform_model, platform_pos);
+            platform_model = glm::scale(platform_model, platform_scale);
+            glUniformMatrix4fv(loc_model, 1, GL_FALSE, glm::value_ptr(platform_model));
+            glDrawArrays(GL_TRIANGLES, 0, 36);
 
-        // block
-        glBindTexture(GL_TEXTURE_2D, MISSINGTEXTURE);
-        glUniform2f(loc_tex_scale, 1.0f, 1.0f);
-        glm::mat4 goal_model = glm::mat4(1.0f);
-        goal_model = glm::translate(goal_model, goal_pos);
-        goal_model = glm::rotate(goal_model, goal_spin, glm::vec3(0.4f, 1.0f, 0.2f));
-        goal_model = glm::scale(goal_model, goal_scale);
-        glUniformMatrix4fv(loc_model, 1, GL_FALSE, glm::value_ptr(goal_model));
-        glDrawArrays(GL_TRIANGLES, 0, 36);
+            // block
+            glBindTexture(GL_TEXTURE_2D, MISSINGTEXTURE);
+            glUniform2f(loc_tex_scale, 1.0f, 1.0f);
+            glm::mat4 goal_model = glm::mat4(1.0f);
+            goal_model = glm::translate(goal_model, goal_pos);
+            goal_model = glm::rotate(goal_model, goal_spin, glm::vec3(0.4f, 1.0f, 0.2f));
+            goal_model = glm::scale(goal_model, goal_scale);
+            glUniformMatrix4fv(loc_model, 1, GL_FALSE, glm::value_ptr(goal_model));
+            glDrawArrays(GL_TRIANGLES, 0, 36);
 
-        // block 2 with concrete texture
-        glActiveTexture(GL_TEXTURE0);
-        glBindTexture(GL_TEXTURE_2D, concrete_wall_tex);
+            // block 2 with concrete texture
+            glActiveTexture(GL_TEXTURE0);
+            glBindTexture(GL_TEXTURE_2D, concrete_wall_tex);
 
-        glUniform2f(loc_tex_scale, 1.0f, 1.0f);
-        glm::mat4 goal_model2 = glm::mat4(1.0f);
-        goal_model2 = glm::translate(goal_model2, goal2_pos);
-        goal_model2 = glm::rotate(goal_model2, goal_spin, glm::vec3(0.4f, 1.0f, 0.2f));
-        goal_model2 = glm::scale(goal_model2, goal_scale);
-        glUniformMatrix4fv(loc_model, 1, GL_FALSE, glm::value_ptr(goal_model2));
-        glDrawArrays(GL_TRIANGLES, 0, 36);
+            glUniform2f(loc_tex_scale, 1.0f, 1.0f);
+            glm::mat4 goal_model2 = glm::mat4(1.0f);
+            goal_model2 = glm::translate(goal_model2, goal2_pos);
+            goal_model2 = glm::rotate(goal_model2, goal_spin, glm::vec3(0.4f, 1.0f, 0.2f));
+            goal_model2 = glm::scale(goal_model2, goal_scale);
+            glUniformMatrix4fv(loc_model, 1, GL_FALSE, glm::value_ptr(goal_model2));
+            glDrawArrays(GL_TRIANGLES, 0, 36);
+        };
+
+        if (pause_menu.is_open()) {
+            pause_menu.begin_scene_capture(fb_w, fb_h);
+            render_world();
+            pause_menu.end_scene_capture(fb_w, fb_h);
+            pause_menu.render(fb_w, fb_h);
+        } else {
+            render_world();
+        }
 
         glfwSwapBuffers(window);
         glfwPollEvents();
     }
+
+    pause_menu.shutdown();
 
     glDeleteTextures(1, &test_tex);
     if (concrete_wall_tex != 0 && concrete_wall_tex != test_tex && concrete_wall_tex != MISSINGTEXTURE) {
