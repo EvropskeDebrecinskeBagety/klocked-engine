@@ -1,3 +1,6 @@
+//links: (somewhere around those lines)
+// 390: Main
+
 #include <algorithm>
 #include <chrono>
 #include <cmath>
@@ -6,6 +9,7 @@
 #include <glad/glad.h>
 #include <GLFW/glfw3.h>
 
+#include "console.h"
 #include "intro.h"
 #include "pause_menu.h"
 
@@ -15,6 +19,8 @@
 
 #define STB_IMAGE_IMPLEMENTATION
 #include <stb_image.h>
+
+static Console* g_console = nullptr;
 
 static const char* kVertexShaderSrc = R"(
 #version 330 core
@@ -107,14 +113,37 @@ static void mouse_callback(GLFWwindow* window, double xpos, double ypos) {
     cam->pitch = std::clamp(cam->pitch + dy, -89.0f, 89.0f);
 }
 
-static void key_callback(GLFWwindow* window, int key, int /*scancode*/, int action, int /*mods*/) {
-    if (key == GLFW_KEY_ESCAPE && action == GLFW_PRESS) {
-        glfwSetInputMode(window, GLFW_CURSOR, GLFW_CURSOR_NORMAL);
+static void key_callback(GLFWwindow* window, int key, int scancode, int action, int /*mods*/) {
+    if (action != GLFW_PRESS) {
+        return;
+    }
+
+    if (key == GLFW_KEY_GRAVE_ACCENT || key == GLFW_KEY_F1 || key == GLFW_KEY_F2) {
+        if (g_console) {
+            g_console->toggle();
+        }
+        return;
+    }
+
+    if (key == GLFW_KEY_ESCAPE) {
+        if (g_console && g_console->is_open()) {
+            g_console->toggle();
+        } else {
+            glfwSetInputMode(window, GLFW_CURSOR, GLFW_CURSOR_NORMAL);
+        }
+    }
+}
+static void char_callback(GLFWwindow* /*window*/, unsigned int codepoint) {
+    if (g_console) {
+        g_console->on_char_input(codepoint);
     }
 }
 
 static void mouse_button_callback(GLFWwindow* window, int button, int action, int /*mods*/) {
     if (button == GLFW_MOUSE_BUTTON_LEFT && action == GLFW_PRESS) {
+        if (g_console && g_console->is_open()) {
+            return;
+        }
         if (glfwGetInputMode(window, GLFW_CURSOR) != GLFW_CURSOR_DISABLED) {
             auto* cam = static_cast<CameraState*>(glfwGetWindowUserPointer(window));
             if (cam) {
@@ -288,10 +317,81 @@ static GLuint load_texture_2d(const char* path, GLuint fallback_tex) {
     return texture;
 }
 
+static void resolve_box_collision(
+    CameraState& cam,
+    float eye_height,
+    const glm::vec3& box_pos,
+    const glm::vec3& box_scale
+) {
+    const float player_radius = 0.35f;
+    const float player_height = 1.8f;
+
+    const glm::vec3 half = box_scale * 0.5f;
+    const float min_x = box_pos.x - half.x;
+    const float max_x = box_pos.x + half.x;
+    const float min_y = box_pos.y - half.y;
+    const float max_y = box_pos.y + half.y;
+    const float min_z = box_pos.z - half.z;
+    const float max_z = box_pos.z + half.z;
+
+    float feet_y = cam.pos.y - eye_height;
+    float head_y = feet_y + player_height;
+
+    const bool overlap_xz =
+        (cam.pos.x + player_radius > min_x && cam.pos.x - player_radius < max_x) &&
+        (cam.pos.z + player_radius > min_z && cam.pos.z - player_radius < max_z);
+
+    if (!overlap_xz) {
+        return;
+    }
+
+    if (cam.vel.y <= 0.0f && feet_y <= max_y && feet_y >= max_y - 0.5f && head_y > max_y) {
+        cam.pos.y = max_y + eye_height;
+        cam.vel.y = 0.0f;
+        cam.grounded = true;
+        return;
+    }
+
+    if (head_y <= min_y || feet_y >= max_y) {
+        return;
+    }
+
+    const float closest_x = std::clamp(cam.pos.x, min_x, max_x);
+    const float closest_z = std::clamp(cam.pos.z, min_z, max_z);
+    const float dx = cam.pos.x - closest_x;
+    const float dz = cam.pos.z - closest_z;
+    const float dist_sq = dx * dx + dz * dz;
+
+    if (dist_sq < player_radius * player_radius) {
+        const float dist = std::sqrt(dist_sq);
+        if (dist > 0.0001f) {
+            const float overlap = player_radius - dist;
+            cam.pos.x += (dx / dist) * overlap;
+            cam.pos.z += (dz / dist) * overlap;
+        } else {
+            const float pen_left   = std::abs((cam.pos.x + player_radius) - min_x);
+            const float pen_right  = std::abs(max_x - (cam.pos.x - player_radius));
+            const float pen_back   = std::abs((cam.pos.z + player_radius) - min_z);
+            const float pen_front  = std::abs(max_z - (cam.pos.z - player_radius));
+
+            float min_pen = pen_left;
+            int axis = 0; // 0: -X, 1: +X, 2: -Z, 3: +Z
+            if (pen_right < min_pen) { min_pen = pen_right; axis = 1; }
+            if (pen_back  < min_pen) { min_pen = pen_back;  axis = 2; }
+            if (pen_front < min_pen) { min_pen = pen_front; axis = 3; }
+
+            if (axis == 0) cam.pos.x = min_x - player_radius;
+            else if (axis == 1) cam.pos.x = max_x + player_radius;
+            else if (axis == 2) cam.pos.z = min_z - player_radius;
+            else cam.pos.z = max_z + player_radius;
+        }
+    }
+}
+
 int main() {
-    int build[2] = {1, 2}; // Major, Minor
+    int build[2] = {1, 3}; // Major, Minor
     const char* build_type = "release"; // build type (unstable, release, alpha, beta)
-    int build_date[3] = {02, 12, 2026}; // Day, Month, Year : please change this to your build date
+    int build_date[3] = {03, 12, 2026}; // Day, Month, Year
     std::cout << "Powered by Klocked Engine " << build[0] << "." << build[1] << "_" << build_type << "\n";
     std::cout << "BUILD_DATE-" << build_date[0] << "" << build_date[1] << "" << build_date[2] << "\n";
     if (!glfwInit()) {
@@ -303,7 +403,6 @@ int main() {
     glfwWindowHint(GLFW_CONTEXT_VERSION_MINOR, 3);
     glfwWindowHint(GLFW_OPENGL_PROFILE, GLFW_OPENGL_CORE_PROFILE);
 
-    // Basically summons the window.      RESOLUTION      TITLE
     GLFWwindow* window = glfwCreateWindow(1280, 768, "Klocked Engine", nullptr, nullptr);
     if (!window) {
         std::cerr << "Failed to create GLFW window\n";
@@ -320,6 +419,7 @@ int main() {
     glfwSetFramebufferSizeCallback(window, framebuffer_size_callback);
     glfwSetCursorPosCallback(window, mouse_callback);
     glfwSetKeyCallback(window, key_callback);
+    glfwSetCharCallback(window, char_callback);
     glfwSetMouseButtonCallback(window, mouse_button_callback);
     glfwSetInputMode(window, GLFW_CURSOR, GLFW_CURSOR_DISABLED);
 
@@ -409,29 +509,19 @@ int main() {
     const GLint loc_tex_scale = glGetUniformLocation(program, "uTexScale");
     const GLint loc_tex = glGetUniformLocation(program, "uTexture");
 
+    GLuint MISSINGTEXTURE = load_texture_2d("resources/textures/missing.png", 0);
+    if (MISSINGTEXTURE == 0) {
+        MISSINGTEXTURE = create_fallback_checker_texture();
+    }
+
     const GLuint test_tex = load_texture_2d("resources/textures/missing.png");
     if (test_tex == 0) {
-        glDeleteVertexArrays(1, &vao);
-        glDeleteBuffers(1, &vbo);
-        glDeleteProgram(program);
-        glfwDestroyWindow(window);
-        glfwTerminate();
         return -1;
     }
 
     const GLuint concrete_wall_tex = load_texture_2d("resources/textures/wall_c.jpg");
     if (concrete_wall_tex == 0) {
-        glDeleteVertexArrays(1, &vao);
-        glDeleteBuffers(1, &vbo);
-        glDeleteProgram(program);
-        glfwDestroyWindow(window);
-        glfwTerminate();
         return -1;
-    }
-
-    GLuint MISSINGTEXTURE = load_texture_2d("resources/textures/missing.png", 0);
-    if (MISSINGTEXTURE == 0) {
-        MISSINGTEXTURE = create_fallback_checker_texture();
     }
 
     int init_w = 0, init_h = 0;
@@ -440,13 +530,13 @@ int main() {
     Intro intro;
     intro.init(
         "resources/textures/company/company_logo.png",
-        "resources/textures/company/klocked_powered.png",
+        "KlockedEG/textures/engine_powered.png",
         MISSINGTEXTURE
     );
 
     PauseMenu pause_menu;
-        pause_menu.init(
-        "resources/textures/company/gamelogo.png",
+    pause_menu.init(
+        "resources/textures/company/game_logo.png",
         "resources/ui/resume.png",
         "resources/ui/quit.png",
         MISSINGTEXTURE,
@@ -454,17 +544,21 @@ int main() {
         init_h
     );
 
+    Console console;
+    console.init(init_w, init_h);
+    g_console = &console;
+
     const glm::vec3 platform_pos(0.0f, -0.5f, -3.0f);
-    const glm::vec3 platform_scale(4.0f, 1.0f, 10.0f);
+    const glm::vec3 platform_scale(7.0f, 1.0f, 25.0f);
     const float platform_top_y = platform_pos.y + platform_scale.y * 0.5f;
 
     const glm::vec3 goal_pos(0.0f, 1.0f, -10.0f);
     const glm::vec3 goal_scale(1.2f, 1.2f, 1.2f);
-    const glm::vec3 goal2_pos(0.0f, 1.0f, 3.0f);
+    const glm::vec3 testblock_pos(0.0f, 0.5f, 3.0f);
 
     const float eye_height = 1.5f;
-    const float move_speed = 5.0f;
-    const float gravity = 18.0f;
+    float move_speed = 5.0f;
+    float gravity = 18.0f;
     const float jump_speed = 6.5f;
 
     float goal_spin = 0.0f;
@@ -491,17 +585,21 @@ int main() {
             continue;
         }
 
+        console.update(window, fb_w, fb_h, cam.pos, cam.vel, move_speed, gravity);
+
         bool quit_requested = false;
-        pause_menu.update(window, fb_w, fb_h, quit_requested);
-        if (quit_requested) {
-            glfwSetWindowShouldClose(window, GLFW_TRUE);
+        if (!console.is_open()) {
+            pause_menu.update(window, fb_w, fb_h, quit_requested);
+            if (quit_requested) {
+                glfwSetWindowShouldClose(window, GLFW_TRUE);
+            }
         }
 
-        if (pause_menu.is_open()) {
+        if (pause_menu.is_open() || console.is_open()) {
             glfwSetInputMode(window, GLFW_CURSOR, GLFW_CURSOR_NORMAL);
         }
 
-        if (!pause_menu.is_open()) {
+        if (!pause_menu.is_open() && !console.is_open()) {
             glm::vec3 wish_dir(0.0f);
             const glm::vec3 forward = cam.flat_front();
             const glm::vec3 right = glm::normalize(glm::cross(forward, glm::vec3(0.0f, 1.0f, 0.0f)));
@@ -544,14 +642,18 @@ int main() {
                 cam.grounded = false;
             }
 
+            resolve_box_collision(cam, eye_height, testblock_pos, goal_scale);
+
             if (cam.pos.y < -8.0f) {
                 std::cout << "death: fell of platform\n";
+                console.log("death: fell off platform");
                 reset_player(cam, spawn_pos);
             }
 
             if (glm::distance(cam.pos, goal_pos) < 1.35f) {
                 ++runs;
                 std::cout << "run #" << runs << " complete\n";
+                console.log("run #" + std::to_string(runs) + " complete");
                 reset_player(cam, spawn_pos);
             }
 
@@ -600,13 +702,11 @@ int main() {
             // block 2 with concrete texture
             glActiveTexture(GL_TEXTURE0);
             glBindTexture(GL_TEXTURE_2D, concrete_wall_tex);
-
             glUniform2f(loc_tex_scale, 1.0f, 1.0f);
-            glm::mat4 goal_model2 = glm::mat4(1.0f);
-            goal_model2 = glm::translate(goal_model2, goal2_pos);
-            goal_model2 = glm::rotate(goal_model2, goal_spin, glm::vec3(0.4f, 1.0f, 0.2f));
-            goal_model2 = glm::scale(goal_model2, goal_scale);
-            glUniformMatrix4fv(loc_model, 1, GL_FALSE, glm::value_ptr(goal_model2));
+            glm::mat4 testblock_model2 = glm::mat4(1.0f);
+            testblock_model2 = glm::translate(testblock_model2, testblock_pos);
+            testblock_model2 = glm::scale(testblock_model2, goal_scale);
+            glUniformMatrix4fv(loc_model, 1, GL_FALSE, glm::value_ptr(testblock_model2));
             glDrawArrays(GL_TRIANGLES, 0, 36);
         };
 
@@ -619,10 +719,14 @@ int main() {
             render_world();
         }
 
+        console.render(fb_w, fb_h);
+
         glfwSwapBuffers(window);
         glfwPollEvents();
     }
 
+    console.shutdown();
+    g_console = nullptr;
     pause_menu.shutdown();
 
     glDeleteTextures(1, &test_tex);

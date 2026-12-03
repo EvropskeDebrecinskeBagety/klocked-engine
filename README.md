@@ -16,9 +16,7 @@ and you have!
 ### For linux
 run this in the root of your project:
 
-mkdir -p build
-gcc -O2 -Wall -Wextra -Iinclude -c src/glad.c -o build/glad.o
-g++ -std=c++20 -O2 -Wall -Wextra -Iinclude src/main.cpp src/intro.cpp src/pause_menu.cpp build/glad.o -o build/klocked -lglfw -ldl -pthread
+./buildproject
 
-and copy folder "resources" from project into folder "build" which also contains the build of the game you just compiled
+then copy folder "resources" and "KlockedEG" from project into folder "build" which also contains the build of the game you just compiled (build should contain the folders but empty)
 if you want to ship it to someone, zip the content of folder "build" when compiled and copied resources.
