@@ -9,9 +9,20 @@
 
 namespace {
 
+const char* kRectVS = R"GLSL(
+#version 330 core
+layout (location = 0) in vec2 aLocalPos;
+layout (location = 1) in vec2 aTexCoord;
 
+uniform vec4 uRect;
 
-const char* kRectFS = R"(
+void main() {
+    vec2 pos = uRect.xy + aLocalPos * uRect.zw;
+    gl_Position = vec4(pos, 0.0, 1.0);
+}
+)GLSL";
+
+const char* kRectFS = R"GLSL(
 #version 330 core
 out vec4 FragColor;
 
@@ -20,51 +31,41 @@ uniform vec4 uColor;
 void main() {
     FragColor = uColor;
 }
-)";
+)GLSL";
 
-const char* kTextVS = R"(
+const char* kTextVS = R"GLSL(
 #version 330 core
 layout (location = 0) in vec2 aLocalPos;
 layout (location = 1) in vec2 aTexCoord;
 
 out vec2 vUv;
 
-uniform vec4 uRect;   // cx, cy, w, h v NDC
-uniform vec4 uUvRect; // u0, v0, u1, v1
+uniform vec4 uRect;
+uniform vec4 uUvRect;
 
 void main() {
     vec2 pos = uRect.xy + aLocalPos * uRect.zw;
     gl_Position = vec4(pos, 0.0, 1.0);
     vUv = mix(uUvRect.xy, uUvRect.zw, aTexCoord);
 }
-)";
+)GLSL";
 
-const char* kTextFS = R"(
+const char* kTextFS = R"GLSL(
 #version 330 core
-in vec2 vTexCoord;
+in vec2 vUv;
 out vec4 FragColor;
 
 uniform sampler2D uFontTex;
 uniform vec4 uColor;
-uniform int uCharCount;
-uniform int uCharIndex;
 
 void main() {
-    float local_x = vTexCoord.x * float(uCharCount);
-    int idx = int(floor(local_x));
-    if (idx < 0 || idx >= uCharCount) {
-        discard;
-    }
-    float frac_x = fract(local_x);
-    float u = (float(uCharIndex) + frac_x) / 96.0;
-    float v = vTexCoord.y;
-    float alpha = texture(uFontTex, vec2(u, v)).r;
+    float alpha = texture(uFontTex, vUv).a;
     if (alpha < 0.25) {
         discard;
     }
     FragColor = vec4(uColor.rgb, uColor.a * alpha);
 }
-)";
+)GLSL";
 
 const unsigned char kGlyph8x8[96][8] = {
     {0x00,0x00,0x00,0x00,0x00,0x00,0x00,0x00}, // 32 ' '
@@ -215,7 +216,7 @@ std::string trim_copy(const std::string& s) {
 void Console::create_font_texture() {
     const int tex_w = 96 * 8;
     const int tex_h = 8;
-    std::vector<unsigned char> pixels(static_cast<size_t>(tex_w * tex_h), 0);
+    std::vector<unsigned char> rgba(static_cast<size_t>(tex_w * tex_h * 4), 0);
 
     for (int ch = 0; ch < 96; ++ch) {
         for (int row = 0; row < 8; ++row) {
@@ -224,15 +225,19 @@ void Console::create_font_texture() {
             for (int col = 0; col < 8; ++col) {
                 const bool on = ((bits >> (7 - col)) & 1) != 0;
                 const int dst_x = ch * 8 + col;
-                pixels[static_cast<size_t>(dst_y * tex_w + dst_x)] = on ? 255 : 0;
+                const size_t idx = (static_cast<size_t>(dst_y * tex_w + dst_x)) * 4;
+                rgba[idx + 0] = 255;
+                rgba[idx + 1] = 255;
+                rgba[idx + 2] = 255;
+                rgba[idx + 3] = on ? 255 : 0;
             }
         }
     }
 
     glGenTextures(1, &font_tex_);
     glBindTexture(GL_TEXTURE_2D, font_tex_);
-    glPixelStorei(GL_UNPACK_ALIGNMENT, 1);
-    glTexImage2D(GL_TEXTURE_2D, 0, GL_RED, tex_w, tex_h, 0, GL_RED, GL_UNSIGNED_BYTE, pixels.data());
+    glPixelStorei(GL_UNPACK_ALIGNMENT, 4);
+    glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA, tex_w, tex_h, 0, GL_RGBA, GL_UNSIGNED_BYTE, rgba.data());
     glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
     glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
     glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
@@ -241,7 +246,7 @@ void Console::create_font_texture() {
 }
 
 bool Console::init(int /*fb_width*/, int /*fb_height*/) {
-    rect_shader_ = link_program(kTextVS, kRectFS);
+    rect_shader_ = link_program(kRectVS, kRectFS);
     text_shader_ = link_program(kTextVS, kTextFS);
 
     const float verts[] = {
@@ -337,6 +342,17 @@ void Console::execute_command(const std::string& cmd_line,
         std::snprintf(buf, sizeof(buf), "pos: (%.2f, %.2f, %.2f)",
                       player_pos.x, player_pos.y, player_pos.z);
         log(buf);
+    } else if (cmd == "history") {
+        log("Command history:");
+        for (const std::string& h : history_) {
+            log("  " + h);
+        }
+    } else if (cmd == "crash") {
+        int* p = nullptr;
+        *p = 42; // Intentional crash
+    } else if (cmd == "quit") {
+        glfwTerminate();
+        return;
     } else if (cmd == "tp") {
         float x = 0.0f, y = 0.0f, z = 0.0f;
         if (iss >> x >> y >> z) {
@@ -417,10 +433,13 @@ void Console::draw_text_ndc(const std::string& text, float left_x, float center_
                             float scale_h, float r, float g, float b, float a) {
     if (text.empty() || font_tex_ == 0 || text_shader_ == 0) return;
 
-    const float aspect = 1280.0f / 768.0f;
+    GLint vp[4] = {0, 0, 1280, 768};
+    glGetIntegerv(GL_VIEWPORT, vp);
+    const float aspect = (vp[3] > 0) ? (static_cast<float>(vp[2]) / static_cast<float>(vp[3])) : (1280.0f / 768.0f);
+
     const float char_h = scale_h;
-    const float char_w = (char_h * (8.0f / 8.0f)) / aspect * 1.45f;
-    const float advance = char_w * 0.92f;
+    const float char_w = (char_h / aspect) * 0.78f;
+    const float advance = char_w * 1.05f;
 
     glUseProgram(text_shader_);
     glBindVertexArray(vao_);

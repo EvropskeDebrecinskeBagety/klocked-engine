@@ -389,8 +389,8 @@ static void resolve_box_collision(
 }
 
 int main() {
-    int build[2] = {1, 3}; // Major, Minor
-    const char* build_type = "release"; // build type (unstable, release, alpha, beta)
+    int build[2] = {1, 4}; // Major, Minor
+    const char* build_type = "unstable"; // build type (unstable, release, alpha, beta)
     int build_date[3] = {03, 12, 2026}; // Day, Month, Year
     std::cout << "Powered by Klocked Engine " << build[0] << "." << build[1] << "_" << build_type << "\n";
     std::cout << "BUILD_DATE-" << build_date[0] << "" << build_date[1] << "" << build_date[2] << "\n";
@@ -530,7 +530,7 @@ int main() {
     Intro intro;
     intro.init(
         "resources/textures/company/company_logo.png",
-        "KlockedEG/textures/engine_powered.png",
+        "keg/textures/engine_powered.png",
         MISSINGTEXTURE
     );
 
