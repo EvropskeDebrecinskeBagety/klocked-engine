@@ -6,8 +6,79 @@
 #include <cstdio>
 #include <iostream>
 #include <sstream>
+#include <string>
 
 namespace {
+
+// Vendor GPU memory / usage helpers
+#ifndef GL_GPU_MEMORY_INFO_TOTAL_AVAILABLE_MEMORY_NVX
+#define GL_GPU_MEMORY_INFO_TOTAL_AVAILABLE_MEMORY_NVX 0x9048
+#endif
+#ifndef GL_GPU_MEMORY_INFO_CURRENT_AVAILABLE_VIDMEM_NVX
+#define GL_GPU_MEMORY_INFO_CURRENT_AVAILABLE_VIDMEM_NVX 0x9049
+#endif
+#ifndef GL_VBO_FREE_MEMORY_ATI
+#define GL_VBO_FREE_MEMORY_ATI 0x87FB
+#endif
+
+std::string query_vram_string() {
+    const char* ext_str = reinterpret_cast<const char*>(glGetString(GL_EXTENSIONS));
+    std::string exts = ext_str ? ext_str : "";
+
+    // Nvidia
+    if (exts.find("GL_NVX_gpu_memory_info") != std::string::npos) {
+        GLint total_kb = 0;
+        GLint avail_kb = 0;
+        glGetIntegerv(GL_GPU_MEMORY_INFO_TOTAL_AVAILABLE_MEMORY_NVX, &total_kb);
+        glGetIntegerv(GL_GPU_MEMORY_INFO_CURRENT_AVAILABLE_VIDMEM_NVX, &avail_kb);
+        if (total_kb > 0 && avail_kb >= 0) {
+            const float used_mb = static_cast<float>(total_kb - avail_kb) / 1024.0f;
+            const float total_mb = static_cast<float>(total_kb) / 1024.0f;
+            char buf[96];
+            std::snprintf(buf, sizeof(buf), "VRAM: %.0f / %.0f MB", used_mb, total_mb);
+            return buf;
+        }
+    }
+
+    // ATI/AMD
+    if (exts.find("GL_ATI_meminfo") != std::string::npos) {
+        GLint params[4] = {0, 0, 0, 0};
+        glGetIntegerv(GL_VBO_FREE_MEMORY_ATI, params);
+        if (params[0] > 0) {
+            const float free_mb = static_cast<float>(params[0]) / 1024.0f;
+            char buf[96];
+            std::snprintf(buf, sizeof(buf), "VRAM Free: %.0f MB", free_mb);
+            return buf;
+        }
+    }
+
+    return "VRAM: N/A";
+}
+
+std::string query_gpu_usage_string() {
+#ifdef __linux__
+    const char* paths[] = {
+        "/sys/class/drm/card0/device/gpu_busy_percent",
+        "/sys/class/drm/card1/device/gpu_busy_percent",
+        "/sys/class/drm/card2/device/gpu_busy_percent",
+    };
+    for (const char* p : paths) {
+        FILE* f = std::fopen(p, "r");
+        if (f) {
+            int pct = -1;
+            if (std::fscanf(f, "%d", &pct) == 1 && pct >= 0 && pct <= 100) {
+                std::fclose(f);
+                char buf[64];
+                std::snprintf(buf, sizeof(buf), "GPU: %d%%", pct);
+                return buf;
+            }
+            std::fclose(f);
+        }
+    }
+#endif
+    return "GPU: N/A";
+}
+
 
 const char* kRectVS = R"GLSL(
 #version 330 core
@@ -332,11 +403,21 @@ void Console::execute_command(const std::string& cmd_line,
     for (char& ch : cmd) {
         ch = static_cast<char>(std::tolower(static_cast<unsigned char>(ch)));
     }
-
+    // help cmd
     if (cmd == "help") {
-        log("Commands: help, clear, pos, tp <x> <y> <z>, speed <val>, gravity <val>");
+        log("Commands: LISTED BELOW");
+        log("help,");
+        log("clear,");
+        log("pos,");
+        log("history,");
+        log("quit,");
+        log("tp <x> <y> <z>,");
+        log("speed <val>,");
+        log("gravity <val>");
+        log("---------------------------");
     } else if (cmd == "clear") {
         clear();
+        log("Clean as Mr. Clean's bald head.");
     } else if (cmd == "pos") {
         char buf[128];
         std::snprintf(buf, sizeof(buf), "pos: (%.2f, %.2f, %.2f)",
@@ -348,6 +429,7 @@ void Console::execute_command(const std::string& cmd_line,
             log("  " + h);
         }
     } else if (cmd == "crash") {
+        clear();
         int* p = nullptr;
         *p = 42; // Intentional crash
     } else if (cmd == "quit") {
@@ -384,6 +466,9 @@ void Console::execute_command(const std::string& cmd_line,
         } else {
             log("Usage: gravity <non_negative_number>");
         }
+    } else if (cmd == "memran") {
+        std::string dahdjk = "76FE4A2B1C3D5E6F7A8B9C0D1E2F3A4B5C6D7E8F9A0B1C2D3E4F5A6B7C8D9E0F1A2B3C4D5E6F7A8B9C0D1E2F3A4B5C6D7E8F9A0B1C2D3E4F5A6B7C8D9E0F1A2B3C4D5E6F7A8B9C0D1E2F3A4B5C6D7E8F9A0B1C2D3E4F5A6B7C8D9E0F1A2B3C4D5E6F7A8B9C0D1E2F3A4B5C6D7E8F9A0B1C2D3E4F5A6B7C8D9E0F1A2B3C4D5E6F7A8B9C0D1E2F3A4B5C6D7E8F9A0B1C2D3E4F5A6B7C8D9E0F1A2B3C4D5E6F7A8B9C0D1E2F3A4B5C6D7E8F9";
+        log(&dahdjk[0]);
     } else {
         log("Unknown command: '" + cmd + "'. Type 'help'.");
     }
@@ -539,6 +624,50 @@ void Console::render(int fb_width, int fb_height) {
         text_left_x + static_cast<float>(prompt_line.size()) * char_w + 0.008f
     );
     draw_rect_ndc(cursor_x, input_cy, 0.010f, input_h * 0.52f, 0.85f, 0.90f, 1.0f, 0.95f);
+
+    glDisable(GL_BLEND);
+    glEnable(GL_DEPTH_TEST);
+}
+
+void Console::render_debug_hud(int fb_width, int fb_height,
+                               float fps, float frame_ms,
+                               const glm::vec3& player_pos) {
+    if (fb_width <= 0 || fb_height <= 0) return;
+
+    glViewport(0, 0, fb_width, fb_height);
+    glDisable(GL_DEPTH_TEST);
+    glEnable(GL_BLEND);
+    glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
+
+    const float box_left = -0.97f;
+    const float box_top  = 0.96f;
+    const float box_w    = 0.78f;
+    const float box_h    = 0.25f;
+    const float box_cx   = box_left + box_w * 0.5f;
+    const float box_cy   = box_top - box_h * 0.5f;
+
+    draw_rect_ndc(box_cx, box_cy, box_w + 0.01f, box_h + 0.01f, 0.30f, 0.34f, 0.40f, 0.85f);
+    draw_rect_ndc(box_cx, box_cy, box_w, box_h, 0.05f, 0.06f, 0.08f, 0.88f);
+
+    char line_fps[96];
+    std::snprintf(line_fps, sizeof(line_fps), "FPS: %.1f (%.1f ms)", fps, frame_ms);
+
+    char line_pos[128];
+    std::snprintf(line_pos, sizeof(line_pos), "POS: %.2f, %.2f, %.2f",
+                  player_pos.x, player_pos.y, player_pos.z);
+
+    const std::string line_vram = query_vram_string();
+    const std::string line_gpu  = query_gpu_usage_string();
+
+    const float scale = 0.030f;
+    const float step_y = 0.054f;
+    const float start_y = box_top - 0.042f;
+    const float text_x = box_left + 0.025f;
+
+    draw_text_ndc(line_fps,   text_x, start_y - step_y * 0.0f, scale, 0.35f, 0.95f, 0.55f, 1.0f);
+    draw_text_ndc(line_pos,   text_x, start_y - step_y * 1.0f, scale, 0.88f, 0.92f, 0.98f, 1.0f);
+    draw_text_ndc(line_vram,  text_x, start_y - step_y * 2.0f, scale, 0.95f, 0.82f, 0.35f, 1.0f);
+    draw_text_ndc(line_gpu,   text_x, start_y - step_y * 3.0f, scale, 0.45f, 0.80f, 1.0f, 1.0f);
 
     glDisable(GL_BLEND);
     glEnable(GL_DEPTH_TEST);

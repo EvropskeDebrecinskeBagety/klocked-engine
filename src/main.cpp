@@ -388,15 +388,30 @@ static void resolve_box_collision(
     }
 }
 
-int main() {
+int main(int argc, char** argv) {
     int build[2] = {1, 4}; // Major, Minor
-    const char* build_type = "unstable"; // build type (unstable, release, alpha, beta)
-    int build_date[3] = {03, 12, 2026}; // Day, Month, Year
-    std::cout << "Powered by Klocked Engine " << build[0] << "." << build[1] << "_" << build_type << "\n";
+    const char* build_type = "release"; // build type (unstable, release, alpha, beta)
+    const char* eg_branch = "bare"; // engine branch 
+    int build_date[3] = {04, 12, 2026}; // Day, Month, Year
+    std::cout << "Powered by Klocked Engine " << eg_branch << "_" << build[0] << "." << build[1] << "_" << build_type << "\n";
     std::cout << "BUILD_DATE-" << build_date[0] << "" << build_date[1] << "" << build_date[2] << "\n";
     if (!glfwInit()) {
         std::cerr << "Failed to initialize GLFW\n";
         return -1;
+    }
+
+    bool debug_hud = false;
+    bool start_console_open = false;
+
+    for (int i = 1; i < argc; ++i) {
+        const std::string arg = argv[i];
+        if (arg == "-debug") {
+            debug_hud = true;
+        } else if (arg == "-console") {
+            start_console_open = true;
+        } else if (arg == "-insecure") {
+            std::cout << "Insecure mode has been enabled\n";
+        }
     }
 
     glfwWindowHint(GLFW_CONTEXT_VERSION_MAJOR, 3);
@@ -547,8 +562,12 @@ int main() {
     Console console;
     console.init(init_w, init_h);
     g_console = &console;
+    if (start_console_open) {
+        console.toggle();
+    }
 
     const glm::vec3 platform_pos(0.0f, -0.5f, -3.0f);
+    const glm::vec3 platform2_pos(7.0f, -0.5f, -3.0f);
     const glm::vec3 platform_scale(7.0f, 1.0f, 25.0f);
     const float platform_top_y = platform_pos.y + platform_scale.y * 0.5f;
 
@@ -561,8 +580,8 @@ int main() {
     float gravity = 18.0f;
     const float jump_speed = 6.5f;
 
-    float goal_spin = 0.0f;
-    int runs = 0;
+    float goal_spin = 2.0f;
+    int runs = -1;
 
     using clock = std::chrono::steady_clock;
     auto last_time = clock::now();
@@ -689,6 +708,15 @@ int main() {
             glUniformMatrix4fv(loc_model, 1, GL_FALSE, glm::value_ptr(platform_model));
             glDrawArrays(GL_TRIANGLES, 0, 36);
 
+            // platform 2
+            glBindTexture(GL_TEXTURE_2D, test_tex);
+            glUniform2f(loc_tex_scale, 2.0f, 8.0f);
+            glm::mat4 platform_model2 = glm::mat4(1.0f);
+            platform_model2 = glm::translate(platform_model2, platform2_pos);
+            platform_model2 = glm::scale(platform_model2, platform_scale);
+            glUniformMatrix4fv(loc_model, 1, GL_FALSE, glm::value_ptr(platform_model2));
+            glDrawArrays(GL_TRIANGLES, 0, 36);
+
             // block
             glBindTexture(GL_TEXTURE_2D, MISSINGTEXTURE);
             glUniform2f(loc_tex_scale, 1.0f, 1.0f);
@@ -720,6 +748,15 @@ int main() {
         }
 
         console.render(fb_w, fb_h);
+        static float fps_smooth = 0.0f;
+        const float instant_fps = (dt > 0.0001f) ? (1.0f / dt) : 0.0f;
+        fps_smooth = (fps_smooth <= 0.0f) ? instant_fps : (fps_smooth * 0.92f + instant_fps * 0.08f);
+
+        console.render(fb_w, fb_h);
+
+        if (debug_hud) {
+            console.render_debug_hud(fb_w, fb_h, fps_smooth, dt * 1000.0f, cam.pos);
+        }
 
         glfwSwapBuffers(window);
         glfwPollEvents();

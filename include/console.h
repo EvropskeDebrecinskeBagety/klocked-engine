@@ -22,6 +22,9 @@ public:
                 glm::vec3& player_pos, glm::vec3& player_vel,
                 float& move_speed, float& gravity);
     void render(int fb_width, int fb_height);
+    void render_debug_hud(int fb_width, int fb_height,
+                          float fps, float frame_ms,
+                          const glm::vec3& player_pos);
 
     void on_char_input(unsigned int codepoint);
 
