@@ -1,4 +1,10 @@
-v1.4
+v1.5
+
+1.5
+- Main engine branch renamed to "default"
+- More notes in console.cpp
+- Added error codes for crashes & errors
+- Moved engine info into engine.h so that it is accessible from other cpp files
 
 1.4-04122026
 - Fixed console text not being rendered

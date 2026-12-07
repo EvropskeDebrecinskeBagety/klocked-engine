@@ -7,6 +7,7 @@
 #include <iostream>
 #include <sstream>
 #include <string>
+#include "engine.h"
 
 namespace {
 
@@ -397,6 +398,8 @@ void Console::execute_command(const std::string& cmd_line,
 
     log("] " + clean);
 
+
+
     std::istringstream iss(clean);
     std::string cmd;
     iss >> cmd;
@@ -466,9 +469,24 @@ void Console::execute_command(const std::string& cmd_line,
         } else {
             log("Usage: gravity <non_negative_number>");
         }
-    } else if (cmd == "memran") {
-        std::string dahdjk = "76FE4A2B1C3D5E6F7A8B9C0D1E2F3A4B5C6D7E8F9A0B1C2D3E4F5A6B7C8D9E0F1A2B3C4D5E6F7A8B9C0D1E2F3A4B5C6D7E8F9A0B1C2D3E4F5A6B7C8D9E0F1A2B3C4D5E6F7A8B9C0D1E2F3A4B5C6D7E8F9A0B1C2D3E4F5A6B7C8D9E0F1A2B3C4D5E6F7A8B9C0D1E2F3A4B5C6D7E8F9A0B1C2D3E4F5A6B7C8D9E0F1A2B3C4D5E6F7A8B9C0D1E2F3A4B5C6D7E8F9A0B1C2D3E4F5A6B7C8D9E0F1A2B3C4D5E6F7A8B9C0D1E2F3A4B5C6D7E8F9";
-        log(&dahdjk[0]);
+    } else if (cmd == "memrandom") { // prints a few characters
+        const char* dahdjk2 = "ulijkgdfrcvhtjhujknljkbghdfrthujklzftrdegzhujknjklbghftvcrdxesthbhujkhjvfcdtrzužuijklrewštčřzýioplkůjhgfzrtřýžíijklhbughfztruýřžáiukjhnbnvgfchtzruouijklnhghfjztržuikjhugftzřrýžuikjbgfvdrtezřžtýuhujikm,njbzghtftzřruřižulijkgdfrcvhtjhujknljkbghdfrthujklzftrdegzhujknjklbghftvcrdxesthbhujkhjvfcdtrzužuijklrewštčřzýioplkůjhgfzrtřýžíijklhbughfztruýřžáiukjhnbnvgfchtzruouijklnhghfjztržuikjhugftzřrýžuikjbgfvdrtezřžtýuhujikm,njbzghtftzřruřižulijkgdfrcvhtjhujknljkbghdfrthujklzftrdegzhujknjklbghftvcrdxesthbhujkhjvfcdtrzužuijklrewštčřzýioplkůjhgfzrtřýžíijklhbughfztruýřžáiukjhnbnvgfchtzruouijklnhghfjztržuikjhugftzřrýžuikjbgfvdrtezřžtýuhujikm,njbzghtftzřruřižulijkgdfrcvhtjhujknljkbghdfrthujklzftrdegzhujknjklbghftvcrdxesthbhujkhjvfcdtrzužuijklrewštčřzýioplkůjhgfzrtřýžíijklhbughfztruýřžáiukjhnbnvgfchtzruouijklnhghfjztržuikjhugftzřrýžuikjbgfvdrtezřžtýuhujikm,njbzghtftzřruřižulijkgdfrcvhtjhujknljkbghdfrthujklzftrdegzhujknjklbghftvcrdxesthbhujkhjvfcdtrzužuijklrewštčřzýioplkůjhgfzrtřýžíijklhbughfztruýřžáiukjhnbnvgfchtzruouijklnhghfjztržuikjhugftzřrýžuikjbgfvdrtezřžtýuhujikm,njbzghtftzřruřižulijkgdfrcvhtjhujknljkbghdfrthujklzftrdegzhujknjklbghftvcrdxesthbhujkhjvfcdtrzužuijklrewštčřzýioplkůjhgfzrtřýžíijklhbughfztruýřžáiukjhnbnvgfchtzruouijklnhghfjztržuikjhugftzřrýžuikjbgfvdrtezřžtýuhujikm,njbzghtftzřruřižulijkgdfrcvhtjhujknljkbghdfrthujklzftrdegzhujknjklbghftvcrdxesthbhujkhjvfcdtrzužuijklrewštčřzýioplkůjhgfzrtřýžíijklhbughfztruýřžáiukjhnbnvgfchtzruouijklnhghfjztržuikjhugftzřrýžuikjbgfvdrtezřžtýuhujikm,njbzghtftzřruřižulijkgdfrcvhtjhujknljkbghdfrthujklzftrdegzhujknjklbghftvcrdxesthbhujkhjvfcdtrzužuijklrewštčřzýioplkůjhgfzrtřýžíijklhbughfztruýřžáiukjhnbnvgfchtzruouijklnhghfjztržuikjhugftzřrýžuikjbgfvdrtezřžtýuhujikm,njbzghtftzřruřižulijkgdfrcvhtjhujknljkbghdfrthujklzftrdegzhujknjklbghftvcrdxesthbhujkhjvfcdtrzužuijklrewštčřzýioplkůjhgfzrtřýžíijklhbughfztruýřžáiukjhnbnvgfchtzruouijklnhghfjztržuikjhugftzřrýžuikjbgfvdrtezřžtýuhujikm,njbzghtftzřruřižulijkgdfrcvhtjhujknljkbghdfrthujklzftrdegzhujknjklbghftvcrdxesthbhujkhjvfcdtrzužuijklrewštčřzýioplkůjhgfzrtřýžíijklhbughfztruýřžáiukjhnbnvgfchtzruouijklnhghfjztržuikjhugftzřrýžuikjbgfvdrtezřžtýuhujikm,njbzghtftzřruřižýuijkhgfztrřýžůiukjhbvfgtrzřýžůijukjhbgfvdrt";
+        log(dahdjk2);
+    } else if (cmd == "memover") {
+        // allocates a lot of memory. just for fun, recommend disabling it.
+        std::vector<int> v;
+        while (true) {
+            v.push_back(15);
+            if (v.size() * sizeof(int) > 1024 * 1024 * 1024) { // 1GB
+                Engine engine;
+                log("Hello me is ratatuille and this program is eating 81 Gig of ram. i will now eat the program. goodbye :)");
+                std::cout << (engine.error_msg1 + std::to_string(engine.c_memoryfault) + engine.error_msg2) << std::endl;
+                throw engine.c_memoryfault;
+            }
+        }
+    } else if (cmd == "errmem") {
+        Engine engine;
+        std::cout << (engine.error_msg1 + std::to_string(engine.c_memoryfault) + engine.error_msg2) << std::endl;
     } else {
         log("Unknown command: '" + cmd + "'. Type 'help'.");
     }

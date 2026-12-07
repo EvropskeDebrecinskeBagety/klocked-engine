@@ -1,4 +1,4 @@
-//links: (somewhere around those lines)
+//links: (somewhere around those lines, may not be accurate)
 // 390: Main
 
 #include <algorithm>
@@ -19,6 +19,7 @@
 
 #define STB_IMAGE_IMPLEMENTATION
 #include <stb_image.h>
+#include "engine.h"
 
 static Console* g_console = nullptr;
 
@@ -389,12 +390,9 @@ static void resolve_box_collision(
 }
 
 int main(int argc, char** argv) {
-    int build[2] = {1, 4}; // Major, Minor
-    const char* build_type = "release"; // build type (unstable, release, alpha, beta)
-    const char* eg_branch = "bare"; // engine branch 
-    int build_date[3] = {04, 12, 2026}; // Day, Month, Year
-    std::cout << "Powered by Klocked Engine " << eg_branch << "_" << build[0] << "." << build[1] << "_" << build_type << "\n";
-    std::cout << "BUILD_DATE-" << build_date[0] << "" << build_date[1] << "" << build_date[2] << "\n";
+    Engine engine;
+    std::cout << "Powered by Klocked Engine " << engine.eg_branch << "_" << engine.build[0] << "." << engine.build[1] << "_" << engine.build_type << "\n";
+    std::cout << "BUILD_DATE-" << engine.build_date[0] << "" << engine.build_date[1] << "" << engine.build_date[2] << "\n";
     if (!glfwInit()) {
         std::cerr << "Failed to initialize GLFW\n";
         return -1;
