@@ -10,7 +10,7 @@
 class Engine {
 public:
     int build[2] = {1, 5}; // Major, Minor
-    const char* build_type = "unstable"; // build type (unstable, release, alpha, beta)
+    const char* build_type = "release"; // build type (unstable, release, alpha, beta)
     const char* eg_branch = "default"; // engine branch
     int build_date[3] = {06, 12, 2026}; // Day, Month, Year
     // crash codes, please do not modify them so that they can be used for troubleshooting by the official documentation.

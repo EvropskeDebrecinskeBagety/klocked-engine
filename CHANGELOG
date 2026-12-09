@@ -5,6 +5,7 @@ v1.5
 - More notes in console.cpp
 - Added error codes for crashes & errors
 - Moved engine info into engine.h so that it is accessible from other cpp files
+- Fixed buildwinproj.sh
 
 1.4-04122026
 - Fixed console text not being rendered
