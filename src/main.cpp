@@ -1,5 +1,5 @@
 //links: (somewhere around those lines, may not be accurate)
-// 390: Main
+// 410: Main
 
 #include <algorithm>
 #include <chrono>
@@ -20,6 +20,11 @@
 #define STB_IMAGE_IMPLEMENTATION
 #include <stb_image.h>
 #include "engine.h"
+
+#include <fstream>
+#include <stdexcept>
+#include <string>
+#include <unistd.h>
 
 static Console* g_console = nullptr;
 
@@ -113,7 +118,7 @@ static void mouse_callback(GLFWwindow* window, double xpos, double ypos) {
     cam->yaw += dx;
     cam->pitch = std::clamp(cam->pitch + dy, -89.0f, 89.0f);
 }
-
+// dont fix compiler warning
 static void key_callback(GLFWwindow* window, int key, int scancode, int action, int /*mods*/) {
     if (action != GLFW_PRESS) {
         return;
@@ -132,6 +137,9 @@ static void key_callback(GLFWwindow* window, int key, int scancode, int action, 
         } else {
             glfwSetInputMode(window, GLFW_CURSOR, GLFW_CURSOR_NORMAL);
         }
+    }
+    if (key == GLFW_KEY_P) { // egg
+        std::cout << "haista vittu c++";
     }
 }
 static void char_callback(GLFWwindow* /*window*/, unsigned int codepoint) {
@@ -391,6 +399,16 @@ static void resolve_box_collision(
 
 int main(int argc, char** argv) {
     Engine engine;
+    if (engine.check_req) {
+        long pages = sysconf(_SC_PHYS_PAGES);
+        long page_size = sysconf(_SC_PAGESIZE);
+        long ram_mb = (pages * page_size) / (1024L * 1024L);
+
+        if (ram_mb < engine.req_ram) {
+            std::cout << engine.ram_error_msg << "\n";
+            throw 5;
+        }
+    }
     std::cout << "Powered by Klocked Engine " << engine.eg_branch << "_" << engine.build[0] << "." << engine.build[1] << "_" << engine.build_type << "\n";
     std::cout << "BUILD_DATE-" << engine.build_date[0] << "" << engine.build_date[1] << "" << engine.build_date[2] << "\n";
     if (!glfwInit()) {
@@ -401,6 +419,7 @@ int main(int argc, char** argv) {
     bool debug_hud = false;
     bool start_console_open = false;
 
+    // switches
     for (int i = 1; i < argc; ++i) {
         const std::string arg = argv[i];
         if (arg == "-debug") {
@@ -416,8 +435,9 @@ int main(int argc, char** argv) {
     glfwWindowHint(GLFW_CONTEXT_VERSION_MINOR, 3);
     glfwWindowHint(GLFW_OPENGL_PROFILE, GLFW_OPENGL_CORE_PROFILE);
 
-    GLFWwindow* window = glfwCreateWindow(1280, 768, "Klocked Engine", nullptr, nullptr);
-    if (!window) {
+    // window creation                    RESOLUTION     TITLE          fullscreen, if nullptr, windowed
+    GLFWwindow* window = glfwCreateWindow(1920, 1080, "default window", glfwGetPrimaryMonitor(), nullptr);
+    if (!window) { // if failed
         std::cerr << "Failed to create GLFW window\n";
         glfwTerminate();
         return -1;
@@ -445,7 +465,7 @@ int main(int argc, char** argv) {
 
     glEnable(GL_DEPTH_TEST);
 
-    // x, y, z, u, v
+    // x, y, z, u, v - no need to modify
     const float vertices[] = {
         // BACK (-Z)
         -0.5f, -0.5f, -0.5f,  0.0f, 0.0f,
@@ -522,19 +542,20 @@ int main(int argc, char** argv) {
     const GLint loc_tex_scale = glGetUniformLocation(program, "uTexScale");
     const GLint loc_tex = glGetUniformLocation(program, "uTexture");
 
+    // loads missing texture, used if a texture fails to load
     GLuint MISSINGTEXTURE = load_texture_2d("resources/textures/missing.png", 0);
     if (MISSINGTEXTURE == 0) {
         MISSINGTEXTURE = create_fallback_checker_texture();
     }
-
+    // test texture load, its just the missing.png texture.
     const GLuint test_tex = load_texture_2d("resources/textures/missing.png");
     if (test_tex == 0) {
-        return -1;
+        return MISSINGTEXTURE;
     }
 
     const GLuint concrete_wall_tex = load_texture_2d("resources/textures/wall_c.jpg");
     if (concrete_wall_tex == 0) {
-        return -1;
+        return MISSINGTEXTURE;
     }
 
     int init_w = 0, init_h = 0;

@@ -1,4 +1,13 @@
-v1.5
+v1.6
+
+1.6
+- Added error code for missing requirements
+- Added requirements
+- Added memory check
+- More notes in main.cpp
+- Fixed ql in main.cpp
+- Updated Readme
+- Default engine window is now in fullscreen
 
 1.5
 - Main engine branch renamed to "default"
