@@ -1,4 +1,9 @@
-v1.6
+v1.7
+
+1.7
+- Changed default mem requirement to 1gb
+- Added creditas for glad
+- Added partial vulkan support
 
 1.6
 - Added error code for missing requirements
